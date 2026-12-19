@@ -1,8 +1,24 @@
 """Backdrop commands that operate on the current Nuke script."""
 
+import re
+
 import nuke
 
 from .settings import Overrides
+
+# Tags this plugin prepends to labels: alignment, then bold, then italic.
+# The plugin never closes <b>/<i>, so a closed one belongs to the user's text.
+_STYLE_TAGS = re.compile(r"^(?:<(?:left|center)>)?(?:<b>(?!.*</b>))?(?:<i>(?!.*</i>))?", re.S)
+
+
+def selected_backdrops():
+    """Backdrops in the current selection. The selection itself is left alone."""
+    return [node for node in nuke.selectedNodes() if node.Class() == "BackdropNode"]
+
+
+def label_text(label):
+    """Return a backdrop label without the leading style tags we add."""
+    return _STYLE_TAGS.sub("", label)
 
 
 def backdrop_areas(nodes):
@@ -42,14 +58,7 @@ def snap(*args):
     bd_w = max([node.xpos() + node.screenWidth() for node in selected_nodes]) + padding
     bd_h = max([node.ypos() + node.screenHeight() for node in selected_nodes]) + padding
 
-    # xpos/ypos.setValue is not undo-cached; setXYpos is.
-    nuke.Undo.begin("Snap Backdrop")
-    try:
-        largest.setXYpos(int(bd_x), int(bd_y))
-        largest.knob("bdwidth").setValue(int(bd_w - bd_x))
-        largest.knob("bdheight").setValue(int(bd_h - bd_y))
-    except Exception:
-        nuke.Undo.cancel()
-        raise
-    else:
-        nuke.Undo.end()
+    # xpos/ypos.setValue is not undo-cached; setXYpos is. Undo step: dag.wrapped.
+    largest.setXYpos(int(bd_x), int(bd_y))
+    largest.knob("bdwidth").setValue(int(bd_w - bd_x))
+    largest.knob("bdheight").setValue(int(bd_h - bd_y))

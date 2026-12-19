@@ -5,7 +5,8 @@ import traceback
 import nuke
 
 from .colors import hex_to_interface, interface_to_rgb, rgb_to_hex, rgb_to_interface
-from .dag import in_dag
+from .dag import in_dag, undo_step
+from .operations import label_text, selected_backdrops
 from .qt import QtCore, QtGui, QtWidgets
 from .settings import Overrides
 from .widgets import set_current_text, widget_with_label
@@ -23,6 +24,7 @@ class BackdropManagerUI(QtWidgets.QDialog):
         self.data = overrides.restore()
         self._dag_node = None
         self._editing = False
+        self._color_changed = False
 
         self.setWindowTitle("Make backdrop")
         self.setMinimumSize(450, 300)
@@ -206,7 +208,7 @@ class BackdropManagerUI(QtWidgets.QDialog):
         self.box5.addWidget(self.zt)
 
         zval = self.data["zorder"]
-        selected_bd = [n for n in nuke.selectedNodes() if n.Class() == "BackdropNode"]
+        selected_bd = selected_backdrops()
         if selected_bd:
             zval = min([node["z_order"].value() for node in selected_bd]) - 1
 
@@ -228,6 +230,7 @@ class BackdropManagerUI(QtWidgets.QDialog):
         else:
             hex_color = rgb_to_hex(self.colors[index])
         self.colBox.setStyleSheet("background-color: %s;" % hex_color)
+        self._color_changed = True
         if not self._editing and item_text != "":
             self.label.setText(item_text)
 
@@ -357,66 +360,80 @@ class BackdropManagerUI(QtWidgets.QDialog):
         z_order = self.zorder.value()
         alignment = "<" + self.format.currentText() + ">"
 
-        if self.colBox.currentText().startswith("#"):
-            color = hex_to_interface(self.colBox.currentText())
-        else:
-            color = rgb_to_interface(self.colors[self.colBox.currentIndex()])
+        color = None
+        if self._color_changed:
+            if self.colBox.currentText().startswith("#"):
+                color = hex_to_interface(self.colBox.currentText())
+            else:
+                color = rgb_to_interface(self.colors[self.colBox.currentIndex()])
 
         bold = "<b>" if self.boldv else ""
         italic = "<i>" if self.italicv else ""
 
-        for selected in nuke.selectedNodes():
-            if self.labelt.isChecked():
-                selected["label"].setValue(alignment + bold + italic + text)
-            if self.zt.isChecked():
-                selected["z_order"].setValue(z_order)
-            selected["tile_color"].setValue(color)
-            selected["bookmark"].setValue(self.bm.isChecked())
-            selected["note_font"].setValue(self.font.currentText())
-            selected["note_font_size"].setValue(self.fsize.value())
-            if NUKE_VERSION_MAJOR >= 12:
-                selected["appearance"].setValue(self.style_drop.currentText())
-                selected["border_width"].setValue(self.w.value())
+        with undo_step("Edit Backdrop"):
+            for selected in selected_backdrops():
+                if self.labelt.isChecked():
+                    selected["label"].setValue(alignment + bold + italic + text)
+                if self.zt.isChecked():
+                    selected["z_order"].setValue(z_order)
+                if color is not None:
+                    selected["tile_color"].setValue(color)
+                selected["bookmark"].setValue(self.bm.isChecked())
+                selected["note_font"].setValue(self.font.currentText())
+                selected["note_font_size"].setValue(self.fsize.value())
+                if NUKE_VERSION_MAJOR >= 12:
+                    selected["appearance"].setValue(self.style_drop.currentText())
+                    selected["border_width"].setValue(self.w.value())
 
     def switch(self):
         with in_dag(self._dag_node):
-            selected = nuke.selectedNodes()
-            for item in selected:
-                item.setSelected(False)
-                if item.Class() == "BackdropNode":
-                    item.setSelected(True)
-
-            selection_count = len(nuke.selectedNodes())
+            backdrops = selected_backdrops()
+            selection_count = len(backdrops)
             if selection_count == 1:
-                selected_node = nuke.selectedNode()
+                selected_node = backdrops[0]
                 label = selected_node["label"].value()
                 color = selected_node["tile_color"].value()
 
         self.setWindowTitle("Edit backdrop")
         self._editing = True
+        self._color_changed = False
 
+        # Drop the non-preset colour a previous switch() appended.
+        while self.colBox.count() > len(self.colors):
+            self.colBox.removeItem(self.colBox.count() - 1)
         for i in range(self.colBox.count()):
             self.colBox.setItemText(i, "")
 
         if selection_count > 1:
+            self.labelt.setChecked(False)
+            self.zt.setChecked(False)
             self.labelt.setVisible(True)
             self.box6.setContentsMargins(16, 0, 0, 0)
             self.zt.setVisible(True)
             self.box5.setContentsMargins(0, 0, 0, 0)
         elif selection_count == 1:
-            if "<center>" in label:
+            # The dialog is reused; undo a previous multi-edit's opt-in boxes.
+            self.labelt.setChecked(True)
+            self.zt.setChecked(True)
+            self.labelt.setVisible(False)
+            self.box6.setContentsMargins(40, 0, 0, 0)
+            self.zt.setVisible(False)
+            self.box5.setContentsMargins(20, 0, 0, 0)
+
+            tags = label[: len(label) - len(label_text(label))]
+            if "<center>" in tags:
                 set_current_text(self.format, "center")
             else:
                 set_current_text(self.format, "left")
 
-            self.boldv = "<b>" in label
+            self.boldv = "<b>" in tags
             self.boldb.setStyleSheet(
                 "font: bold; background-color: #787878;"
                 if self.boldv
                 else "font: bold; background-color: ;"
             )
 
-            self.italicv = "<i>" in label
+            self.italicv = "<i>" in tags
             self.italicb.setStyleSheet(
                 "font: italic; background-color: #787878;"
                 if self.italicv
@@ -424,7 +441,7 @@ class BackdropManagerUI(QtWidgets.QDialog):
             )
 
             color = rgb_to_hex(interface_to_rgb(color))
-            label = label.split(">")[-1]
+            label = label_text(label)
             matched_index = next(
                 (i for i, preset in enumerate(self.colors) if rgb_to_hex(preset) == color),
                 None,

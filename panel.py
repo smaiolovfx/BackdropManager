@@ -8,7 +8,7 @@ from .colors import interface_to_rgb, rgb_to_hex, rgb_to_interface
 from .dag import wrapped
 from .backdrop_dialog import NUKE_VERSION_MAJOR
 from .dialog_launchers import gui, guiEdit, guiUI
-from .operations import snap
+from .operations import label_text, selected_backdrops, snap
 from .paths import icon_path
 from .qt import QtGui, QtWidgets
 from .settings import Overrides
@@ -90,7 +90,7 @@ class BackdropPanel(QtWidgets.QDialog):
     def dropEvent(self, event):
         pos = event.pos()
         widget = event.source()
-        if widget is None:
+        if widget is None or widget.parent() is not self.box_group:
             event.ignore()
             return
 
@@ -116,24 +116,27 @@ class BackdropPanel(QtWidgets.QDialog):
         for node in nodes:
             if node.Class() != "BackdropNode":
                 continue
-            label = node["label"].value().split(">")[-1]
+            label = label_text(node["label"].value())
             node.knob("label").setValue(alignment + bold + italic + label)
             node.knob("note_font").setValue(self.d["font"])
             node.knob("note_font_size").setValue(self.d["font_size"])
             if NUKE_VERSION_MAJOR >= 12:
                 node.knob("appearance").setValue(self.d["style"])
-            node.knob("border_width").setValue(self.d["width"])
+                node.knob("border_width").setValue(self.d["width"])
             node.knob("bookmark").setValue(self.d["bookmark"])
 
     def apply_style_selected(self, *args):
-        for node in nuke.selectedNodes():
-            node.setSelected(False)
-            if node.Class() == "BackdropNode":
-                node.setSelected(True)
-        self._apply_style(nuke.selectedNodes())
+        self._apply_style(selected_backdrops())
 
     def apply_style_all(self, *args):
-        self._apply_style(nuke.allNodes())
+        # Walk Groups by hand: recurseGroups also enters gizmos, which we must not edit.
+        nodes, groups = [], [nuke.root()]
+        while groups:
+            for node in groups.pop().nodes():
+                nodes.append(node)
+                if node.Class() == "Group":
+                    groups.append(node)
+        self._apply_style(nodes)
 
     def makeBoxes(self):
         self.box_group = QtWidgets.QGroupBox()
@@ -226,12 +229,7 @@ class BackdropPanel(QtWidgets.QDialog):
         if NUKE_VERSION_MAJOR < 12:
             return
 
-        for node in nuke.selectedNodes():
-            node.setSelected(False)
-            if node.Class() == "BackdropNode":
-                node.setSelected(True)
-
-        for node in nuke.selectedNodes():
+        for node in selected_backdrops():
             if node["appearance"].value() == "Fill":
                 node.knob("appearance").setValue("Border")
             else:
