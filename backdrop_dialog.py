@@ -398,6 +398,9 @@ class BackdropManagerUI(QtWidgets.QDialog):
         self._editing = True
         self._color_changed = False
 
+        # Drop the non-preset colour a previous switch() appended.
+        while self.colBox.count() > len(self.colors):
+            self.colBox.removeItem(self.colBox.count() - 1)
         for i in range(self.colBox.count()):
             self.colBox.setItemText(i, "")
 
@@ -409,19 +412,28 @@ class BackdropManagerUI(QtWidgets.QDialog):
             self.zt.setVisible(True)
             self.box5.setContentsMargins(0, 0, 0, 0)
         elif selection_count == 1:
-            if "<center>" in label:
+            # The dialog is reused; undo a previous multi-edit's opt-in boxes.
+            self.labelt.setChecked(True)
+            self.zt.setChecked(True)
+            self.labelt.setVisible(False)
+            self.box6.setContentsMargins(40, 0, 0, 0)
+            self.zt.setVisible(False)
+            self.box5.setContentsMargins(20, 0, 0, 0)
+
+            tags = label[: len(label) - len(label_text(label))]
+            if "<center>" in tags:
                 set_current_text(self.format, "center")
             else:
                 set_current_text(self.format, "left")
 
-            self.boldv = "<b>" in label
+            self.boldv = "<b>" in tags
             self.boldb.setStyleSheet(
                 "font: bold; background-color: #787878;"
                 if self.boldv
                 else "font: bold; background-color: ;"
             )
 
-            self.italicv = "<i>" in label
+            self.italicv = "<i>" in tags
             self.italicb.setStyleSheet(
                 "font: italic; background-color: #787878;"
                 if self.italicv

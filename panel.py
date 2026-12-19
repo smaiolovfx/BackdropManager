@@ -129,8 +129,14 @@ class BackdropPanel(QtWidgets.QDialog):
         self._apply_style(selected_backdrops())
 
     def apply_style_all(self, *args):
-        # No class filter: with one, recurseGroups skips Group contents (Nuke 17).
-        self._apply_style(nuke.allNodes(group=nuke.root(), recurseGroups=True))
+        # Walk Groups by hand: recurseGroups also enters gizmos, which we must not edit.
+        nodes, groups = [], [nuke.root()]
+        while groups:
+            for node in groups.pop().nodes():
+                nodes.append(node)
+                if node.Class() == "Group":
+                    groups.append(node)
+        self._apply_style(nodes)
 
     def makeBoxes(self):
         self.box_group = QtWidgets.QGroupBox()

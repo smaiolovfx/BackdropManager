@@ -7,7 +7,8 @@ import nuke
 from .settings import Overrides
 
 # Tags this plugin prepends to labels: alignment, then bold, then italic.
-_STYLE_TAGS = re.compile(r"^(?:<(?:left|center|b|i)>)*")
+# The plugin never closes <b>/<i>, so a closed one belongs to the user's text.
+_STYLE_TAGS = re.compile(r"^(?:<(?:left|center)>)?(?:<b>(?!.*</b>))?(?:<i>(?!.*</i>))?", re.S)
 
 
 def selected_backdrops():
